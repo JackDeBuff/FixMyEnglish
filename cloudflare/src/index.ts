@@ -2,27 +2,28 @@ import { Container } from "@cloudflare/containers";
 
 interface Env {
   FIXMYENGLISH: DurableObjectNamespace<FixMyEnglishContainer>;
-  DUKE_AI_GATEWAY_KEY: string;
-  // Fallback provider, used by the app only when the Duke Gateway fails
-  // (vars in wrangler.jsonc, FALLBACK_API_KEY is a secret).
-  FALLBACK_BASE_URL?: string;
-  FALLBACK_MODEL?: string;
-  FALLBACK_EXTRA_BODY?: string;
-  FALLBACK_API_KEY?: string;
+  // The live demo talks to one provider only: Cloudflare Workers AI.
+  // (The app itself still defaults to the Duke AI Gateway when run locally.)
+  GATEWAY_BASE_URL: string;
+  MODEL_NAME: string;
+  LLM_EXTRA_BODY?: string;
   DAILY_CAP?: string;
+  // Workers AI API token. The secret keeps its old name from when Workers AI
+  // was the fallback behind Duke.
+  FALLBACK_API_KEY: string;
 }
 
 export class FixMyEnglishContainer extends Container<Env> {
   defaultPort = 7860;
   sleepAfter = "15m";
-  enableInternet = true; // outbound calls to Duke and the fallback provider
+  enableInternet = true; // outbound calls to the LLM provider
   envVars = Object.fromEntries(
     Object.entries({
-      DUKE_AI_GATEWAY_KEY: this.env.DUKE_AI_GATEWAY_KEY,
-      FALLBACK_BASE_URL: this.env.FALLBACK_BASE_URL,
-      FALLBACK_API_KEY: this.env.FALLBACK_API_KEY,
-      FALLBACK_MODEL: this.env.FALLBACK_MODEL,
-      FALLBACK_EXTRA_BODY: this.env.FALLBACK_EXTRA_BODY,
+      // the app reads its primary provider's key from this variable name
+      DUKE_AI_GATEWAY_KEY: this.env.FALLBACK_API_KEY,
+      GATEWAY_BASE_URL: this.env.GATEWAY_BASE_URL,
+      MODEL_NAME: this.env.MODEL_NAME,
+      LLM_EXTRA_BODY: this.env.LLM_EXTRA_BODY,
       DAILY_CAP: this.env.DAILY_CAP,
     }).filter(([, v]) => v !== undefined),
   ) as Record<string, string>;

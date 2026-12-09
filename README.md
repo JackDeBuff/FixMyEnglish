@@ -67,17 +67,13 @@ the same request goes to the fallback provider, and the Gateway is skipped for
 10 minutes so a dead primary doesn't slow every request. The API response
 names the provider that answered (`"provider": "primary"` or `"fallback"`).
 
-Locally and in `docker run` the Gateway answers, so the fallback normally sits
-idle. The live demo on Cloudflare falls back every time: after Duke's September
-2026 LiteLLM outage, the Gateway answers home connections and Cloudflare's WARP
-addresses but times out from Cloudflare's server network (both Workers and
-Containers). Containers also have IPv6-only egress, and the Gateway has no IPv6
-address. The live demo's fallback is
+The live demo on Cloudflare skips the Gateway and uses
 [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/)
-(`@cf/zai-org/glm-5.3`, `reasoning_effort: low`). Its earlier model,
-`glm-5.3-flash`, was retired by Cloudflare on 2026-11-20. The live demo caps
-usage at 30 fixes a day to stay inside Workers AI's free tier. See
-`cloudflare/`.
+(`@cf/zai-org/glm-5.3`, `reasoning_effort: low`) as its only provider. The
+Gateway has been unreliable since Duke's September 2026 LiteLLM outage and has
+never answered Cloudflare's server network, so trying it first only added a
+timeout to each request. The live demo caps usage at 30 fixes a day to stay
+inside Workers AI's free tier. See `cloudflare/`.
 
 ## Deployment — and why it's not a Hugging Face Space
 

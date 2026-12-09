@@ -17,11 +17,17 @@ decision history: `~/.claude/plans/nevermind-i-have-my-bubbly-planet.md`.
   mismatch as September. Even when it's up, it times out from Cloudflare's
   server network (Worker fetch got 522, 2026-11-06), so the live demo can't use
   it either way. Local/Docker runs are broken until Duke is back; no code fix.
-- **The app is Duke-first with a fallback** (`app/llm.py`, 2026-11-06): primary
-  = Duke (`gpt-6-luna`, 5s connect timeout, no retries); on any failure it tries
-  `FALLBACK_*` and skips Duke for `PRIMARY_COOLDOWN_S` (600s). The API response
-  carries `"provider"`.
-- **Live demo fallback = Workers AI `@cf/zai-org/glm-5.3`, called directly
+- **Live demo ignores Duke entirely (owner's decision, 2026-12-09):** "we
+  should just not care about Duke anymore", because the dead primary added a
+  5s timeout to almost every use. `cloudflare/` now sets Workers AI as the
+  app's only provider (`GATEWAY_BASE_URL`, `MODEL_NAME`, `LLM_EXTRA_BODY`; the
+  key is the `FALLBACK_API_KEY` Worker secret, old name kept). No fallback on
+  the live demo. Verified after a forced restart: 1.6–6s per fix.
+  The app code is unchanged: run locally it still defaults to Duke with an
+  optional `FALLBACK_*` provider (`app/llm.py`).
+  Open question he raised: switch the live demo to Claude Sonnet 5.5 / Haiku
+  5.5 with his own Anthropic API key ($100/month free credits).
+- **Live demo model = Workers AI `@cf/zai-org/glm-5.3`, called directly
   from the container** (2026-11-24). Root cause that day, from the container
   logs: Workers AI answered **410 "glm-5.3-flash was deprecated on
   2026-11-20"**. The container's network was always fine.
@@ -90,14 +96,14 @@ docker build -t fixmyenglish . && docker run --env-file .env -p 7860:7860 fixmye
   Dockerfile; secret via `wrangler secret put`). HF Spaces was the original
   plan and is dead: Docker/Gradio Spaces on free CPU now require PRO (402) —
   the README documents this. Live URL: fixmyenglish.supawich.workers.dev.
-- **Live demo config:** `cloudflare/wrangler.jsonc` vars `FALLBACK_BASE_URL`
-  (Workers AI OpenAI-compatible endpoint), `FALLBACK_MODEL`
-  (`@cf/zai-org/glm-5.3`), `FALLBACK_EXTRA_BODY` (`reasoning_effort: low`),
-  `DAILY_CAP` (`30`), plus Worker secrets `DUKE_AI_GATEWAY_KEY` and
-  `FALLBACK_API_KEY` (Cloudflare token `fixmyenglish-workers-ai`,
-  Workers-AI-Read, rolled 2026-11-06). Workers AI retires models: if the live
-  demo 502s in under a second, check the container logs, then
-  `npx wrangler ai models | grep <model>`.
+- **Live demo config:** `cloudflare/wrangler.jsonc` vars `GATEWAY_BASE_URL`
+  (Workers AI OpenAI-compatible endpoint), `MODEL_NAME`
+  (`@cf/zai-org/glm-5.3`), `LLM_EXTRA_BODY` (`reasoning_effort: low`),
+  `DAILY_CAP` (`30`), plus Worker secret `FALLBACK_API_KEY` (Cloudflare token
+  `fixmyenglish-workers-ai`, Workers-AI-Read, rolled 2026-11-06), which the
+  Worker passes to the container as `DUKE_AI_GATEWAY_KEY`. Workers AI retires
+  models: if the live demo 502s in under a second, check the container logs,
+  then `npx wrangler ai models | grep <model>`.
 - **A deploy that only changes the Worker does not restart the running
   container**, so the container keeps its old env vars and its in-memory Duke
   cooldown. To force a fresh instance, change container config (e.g. flip
