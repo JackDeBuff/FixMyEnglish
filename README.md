@@ -67,13 +67,12 @@ the same request goes to the fallback provider, and the Gateway is skipped for
 10 minutes so a dead primary doesn't slow every request. The API response
 names the provider that answered (`"provider": "primary"` or `"fallback"`).
 
-The live demo on Cloudflare skips the Gateway and uses
-[Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/)
-(`@cf/zai-org/glm-5.3`, `reasoning_effort: low`) as its only provider. The
-Gateway has been unreliable since Duke's September 2026 LiteLLM outage and has
-never answered Cloudflare's server network, so trying it first only added a
-timeout to each request. The live demo caps usage at 30 fixes a day to stay
-inside Workers AI's free tier. See `cloudflare/`.
+The live demo no longer runs this Python app. Since December 2026 it is a
+small Cloudflare Worker ([cloudflare/src/index.ts](cloudflare/src/index.ts))
+that serves the same UI and implements the same API, with Claude as the model
+and [Cloudflare Workers AI](https://developers.cloudflare.com/workers-ai/)
+(`@cf/zai-org/glm-5.3`) as the backup. It deploys with `npx wrangler deploy`
+from [cloudflare/](cloudflare/) and needs no Docker.
 
 ## Deployment — and why it's not a Hugging Face Space
 
@@ -85,12 +84,10 @@ HF returns `402 Payment Required` on Space creation —
 > on free cpu-basic requires a PRO subscription."
 
 So the free tier that made Spaces the course-friendly default no longer covers
-app Spaces at all. Instead, the live demo runs the **same unmodified
-Dockerfile** on [Cloudflare Containers](https://developers.cloudflare.com/containers/):
-a tiny Worker ([cloudflare/src/index.ts](cloudflare/src/index.ts)) routes
-requests to one container instance, `DUKE_AI_GATEWAY_KEY` lives in a Worker
-secret, and the container scales to zero when idle. Deploy is
-`npx wrangler deploy` from [cloudflare/](cloudflare/).
+app Spaces at all. For the assignment, the live demo ran the **same unmodified
+Dockerfile** on [Cloudflare Containers](https://developers.cloudflare.com/containers/)
+behind a tiny Worker. In December 2026, after the course, it was replaced by
+the plain Worker described above.
 
 ## How it works
 

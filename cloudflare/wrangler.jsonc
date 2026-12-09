@@ -1,34 +1,27 @@
-// Live-demo deployment: runs the SAME Dockerfile the assignment grades,
-// as a Cloudflare Container behind a tiny Worker.
+// FixMyEnglish live site: a plain Worker. `npx wrangler deploy` is the whole
+// deploy; no Docker involved. The UI is the same file the Python app serves.
 {
   "name": "fixmyenglish",
   "workers_dev": true,
   "main": "src/index.ts",
   "compatibility_date": "2026-08-01",
   "observability": { "enabled": true },
-  // The live demo uses Cloudflare Workers AI only (key: FALLBACK_API_KEY secret).
+  "assets": { "directory": "../app/static", "binding": "ASSETS" },
+  "ai": { "binding": "AI" },
   "vars": {
-    "GATEWAY_BASE_URL": "https://api.cloudflare.com/client/v4/accounts/c16fa88f21cff530d60475dc28c00e7e/ai/v1",
-    "MODEL_NAME": "@cf/zai-org/glm-5.3",
-    "LLM_EXTRA_BODY": "{\"reasoning_effort\": \"low\"}",
-    // glm-5.3 costs ~9x the old flash model per fix; 30/day keeps even a full
-    // day at the cap inside Workers AI's free 10k Neurons/day.
+    // Claude answers when the ANTHROPIC_API_KEY secret is set; Workers AI is the backup.
+    "CLAUDE_MODEL": "claude-sonnet-5-5",
+    "BACKUP_MODEL": "@cf/zai-org/glm-5.3",
+    "RATE_LIMIT_PER_MIN": "10",
+    // Spend ceiling: 30 fixes/day is ~$5/month on Sonnet at most, and keeps a
+    // full day on the backup inside Workers AI's free 10k Neurons.
     "DAILY_CAP": "30"
   },
-  "containers": [
-    {
-      "class_name": "FixMyEnglishContainer",
-      "image": "../Dockerfile",
-      "instance_type": "basic",
-      "max_instances": 1
-    }
-  ],
   "durable_objects": {
-    "bindings": [
-      { "name": "FIXMYENGLISH", "class_name": "FixMyEnglishContainer" }
-    ]
+    "bindings": [{ "name": "LIMITER", "class_name": "Limiter" }]
   },
   "migrations": [
-    { "tag": "v1", "new_sqlite_classes": ["FixMyEnglishContainer"] }
+    { "tag": "v1", "new_sqlite_classes": ["FixMyEnglishContainer"] },
+    { "tag": "v2", "deleted_classes": ["FixMyEnglishContainer"], "new_sqlite_classes": ["Limiter"] }
   ]
 }

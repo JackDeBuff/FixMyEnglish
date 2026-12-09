@@ -10,43 +10,34 @@ decision history: `~/.claude/plans/nevermind-i-have-my-bubbly-planet.md`.
 
 ## Where things stand (update this when it changes)
 
-- **Assignment: submitted and graded-as-is.** Any change now is maintenance,
-  not rubric work — keep the graded surface (lockfile, Dockerfile, app) stable.
-- **Duke AI Gateway: down again as of 2026-11-24**, from home Wi-Fi too (TCP
-  timeout, WARP off), while status.oit.duke.edu says "operational", the same
-  mismatch as September. Even when it's up, it times out from Cloudflare's
-  server network (Worker fetch got 522, 2026-11-06), so the live demo can't use
-  it either way. Local/Docker runs are broken until Duke is back; no code fix.
-- **Live demo ignores Duke entirely (owner's decision, 2026-12-09):** "we
-  should just not care about Duke anymore", because the dead primary added a
-  5s timeout to almost every use. `cloudflare/` now sets Workers AI as the
-  app's only provider (`GATEWAY_BASE_URL`, `MODEL_NAME`, `LLM_EXTRA_BODY`; the
-  key is the `FALLBACK_API_KEY` Worker secret, old name kept). No fallback on
-  the live demo. Verified after a forced restart: 1.6–6s per fix.
-  The app code is unchanged: run locally it still defaults to Duke with an
-  optional `FALLBACK_*` provider (`app/llm.py`).
-  Open question he raised: switch the live demo to Claude Sonnet 5.5 / Haiku
-  5.5 with his own Anthropic API key ($100/month free credits).
-- **Live demo model = Workers AI `@cf/zai-org/glm-5.3`, called directly
-  from the container** (2026-11-24). Root cause that day, from the container
-  logs: Workers AI answered **410 "glm-5.3-flash was deprecated on
-  2026-11-20"**. The container's network was always fine.
-  **Don't add a Worker relay (`outboundByHost`) again, and don't upgrade
-  `@cloudflare/containers` past 0.0.28 without testing a container restart.**
-  I tried both that day. The relay only worked on the first start after a
-  deploy; after the container slept and woke, requests to the pseudo-host
-  leaked to the real internet (Cloudflare 1016 DNS error). With the relay
-  removed but the library still at 0.3.7, direct calls failed with
-  `APIConnectionError`. Reverting to 0.0.28 / wrangler 4.126.0 fixed it.
-  Owner uses it ~5–6×/day; `DAILY_CAP=30` keeps a full capped day inside the
-  free 10k Neurons (glm-5.3 ≈ 130–300 Neurons per fix). Owner's rule: best
-  model that costs $0.
-- **Diagnose the live demo from the container logs first.** The Cloudflare
-  dashboard has them (Containers → fixmyenglish-fixmyenglishcontainer → Logs;
-  filter message "provider failed"). Jack has to be signed in to Cloudflare in
-  Chrome. The instance list's CREATED column does NOT change when the
-  container restarts, so it can't tell you whether a test hit the new
-  container. The logs can: check which model/URL the failing call used.
+- **No longer a class project (owner, 2026-12-09).** It was submitted
+  2026-08-27; now it's Jack's personal tool (~5–6 uses a day). The graded
+  rules about the lockfile and Dockerfile no longer constrain changes.
+- **The live site is a plain Cloudflare Worker** (`cloudflare/src/index.ts`,
+  rewritten 2026-12-09 at his request: "get rid of Docker Desktop"). No
+  container, no Docker: `cd cloudflare && npx wrangler deploy` is the whole
+  deploy. It serves `app/static/index.html` as a static asset and implements
+  `/api/modes` and `/api/fix` itself. Modes and the system prompt live in
+  `cloudflare/src/modes.json` (exported once from the Python app; **this JSON
+  is now the source of truth for the live site**).
+- **Providers on the live site:** Claude (`CLAUDE_MODEL`, his own Anthropic
+  key in the `ANTHROPIC_API_KEY` Worker secret; he says he gets $100/month of
+  free API credit) answers first; Workers AI `@cf/zai-org/glm-5.3` through the
+  `AI` binding (no token) answers if Claude fails or no key is set. Response
+  carries `"provider": "claude" | "workers-ai"`.
+- **Limits:** `Limiter` Durable Object: 10 fixes/min per IP (memory) and
+  `DAILY_CAP=30` per rolling 24h (persisted). The cap bounds Claude spend
+  (about $5/month at most on Sonnet) and keeps the backup inside Workers AI's
+  free 10k Neurons/day.
+- **Duke AI Gateway: ignored (owner, 2026-12-09).** Unreliable since the
+  2026-09-07 outage and never reachable from Cloudflare's servers. Only the
+  archived Python app (`app/`, Dockerfile) still defaults to it.
+- **Workers AI retires models without warning** (`glm-5.3-flash` got a 410 on
+  2026-11-20). If the backup fails: `npx wrangler ai models | grep glm`.
+- History worth keeping: on 2026-11-24 a Worker relay (`outboundByHost`) and a
+  `@cloudflare/containers` upgrade both broke the old container setup after a
+  restart. Moot now that there is no container, but the lesson stands: test
+  after a restart/redeploy before calling a fix done.
 
 ## Standing rules (owner's instructions — do not drift)
 
@@ -69,7 +60,7 @@ decision history: `~/.claude/plans/nevermind-i-have-my-bubbly-planet.md`.
 
 ## Layout
 
-One FastAPI app, no frameworks on the frontend:
+The live site is the Worker in `cloudflare/`. The FastAPI app in `app/` is the archived class version (same UI file):
 
 | File | Job |
 |---|---|
@@ -77,6 +68,7 @@ One FastAPI app, no frameworks on the frontend:
 | `app/llm.py` | Primary provider (`GATEWAY_BASE_URL`, default Duke; `MODEL_NAME`, default `gpt-6-luna`) then optional fallback (`FALLBACK_*`), with a cooldown on primary failure. Strict-JSON prompt, fence-stripping parser. `LLM_EXTRA_BODY` / `FALLBACK_EXTRA_BODY` are JSON merged into requests (used for `reasoning_effort`). `fix_text` returns `(results, provider_name)`. |
 | `app/ratelimit.py` | In-memory per-IP 10/min + global 300/day. Public Space, metered key — that's why it exists. |
 | `app/main.py` | Routes: `/` (static), `/api/modes`, `POST /api/fix`. Client IP = first hop of `x-forwarded-for` (HF proxy). |
+| `cloudflare/src/index.ts` + `modes.json` | **The live site's backend** (Worker): validation, `Limiter` DO, Claude then Workers AI, JSON parsing. |
 | `app/static/index.html` | The whole UI, inline CSS/JS. Icons are inlined Lucide SVGs — no emoji as UI glyphs. |
 
 ## Run / verify
@@ -91,27 +83,10 @@ docker build -t fixmyenglish . && docker run --env-file .env -p 7860:7860 fixmye
 - The Dockerfile must keep working with plain `docker build` + `docker run`
   (another 5 points): port **7860**, non-root user (HF requirement),
   `.env` never baked into the image (`.dockerignore` handles it).
-- Deploy = GitHub for the graded repo + **Cloudflare Containers** for the live
-  demo (`cd cloudflare && npx wrangler deploy` — builds the same root
-  Dockerfile; secret via `wrangler secret put`). HF Spaces was the original
-  plan and is dead: Docker/Gradio Spaces on free CPU now require PRO (402) —
-  the README documents this. Live URL: fixmyenglish.supawich.workers.dev.
-- **Live demo config:** `cloudflare/wrangler.jsonc` vars `GATEWAY_BASE_URL`
-  (Workers AI OpenAI-compatible endpoint), `MODEL_NAME`
-  (`@cf/zai-org/glm-5.3`), `LLM_EXTRA_BODY` (`reasoning_effort: low`),
-  `DAILY_CAP` (`30`), plus Worker secret `FALLBACK_API_KEY` (Cloudflare token
-  `fixmyenglish-workers-ai`, Workers-AI-Read, rolled 2026-11-06), which the
-  Worker passes to the container as `DUKE_AI_GATEWAY_KEY`. Workers AI retires
-  models: if the live demo 502s in under a second, check the container logs,
-  then `npx wrangler ai models | grep <model>`.
-- **A deploy that only changes the Worker does not restart the running
-  container**, so the container keeps its old env vars and its in-memory Duke
-  cooldown. To force a fresh instance, change container config (e.g. flip
-  `max_instances`) or the image. Check with `npx wrangler containers instances
-  <app-id>`: look at the CREATED column.
-- **Container stdout doesn't show up in `wrangler tail`**; only Worker logs do.
-  To see which provider served a live request, read `"provider"` in the
-  `/api/fix` response.
+- The two bullets above describe the archived Python app. The live site
+  deploys with `cd cloudflare && npx wrangler deploy` (no Docker). Worker logs:
+  `npx wrangler tail`, or the dashboard. Live URL:
+  fixmyenglish.supawich.workers.dev.
 - **Never verify a workers.dev URL with curl from this sandbox** — the
   sandbox egress proxy sits on Cloudflare and every `*.workers.dev` request
   returns 404 `error code: 1042` regardless of the site's real state. Use the
